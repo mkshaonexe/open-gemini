@@ -1,0 +1,19 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+coverage/
+*.tgz
+chrome-profile/
+downloads/
+config.json
+runtime.lock/
+# Never commit local browser traffic or authentication data.
+*.har
+captures/
+storage-state*.json
+
+# Local build brief (contains machine paths)
+GEMINI_BUILD_INSTRUCTIONS.md
