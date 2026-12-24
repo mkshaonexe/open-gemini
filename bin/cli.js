@@ -5,6 +5,7 @@ import { loadConfig } from '../src/config.js';
 import { createRuntime } from '../src/runtime.js';
 import { startServer } from '../src/server.js';
 import { BridgeClient } from '../src/client.js';
+import { SharedBackend, findServer } from '../src/shared.js';
 import { buildMcpServer } from '../src/tools.js';
 import { ApiError, invokeMethod, validateMethod } from '../src/schema.js';
 
@@ -135,16 +136,8 @@ function prepareTarget() {
 }
 
 async function runningClient() {
-  const url = process.env.OPEN_GEMINI_URL || localUrl();
-  const client = new BridgeClient({ baseUrl: url, apiKey: config.apiKey });
-  if (process.env.OPEN_GEMINI_URL) return client;
-  try {
-    const response = await fetch(new URL('/health', url), { signal: AbortSignal.timeout(1000) });
-    if (!response.ok) return null;
-  } catch { return null; }
-  // A reachable server with the wrong key is an error, never a reason to open the profile again.
-  await client.status();
-  return client;
+  if (process.env.OPEN_GEMINI_URL) return new BridgeClient({ baseUrl: process.env.OPEN_GEMINI_URL, apiKey: config.apiKey });
+  return findServer(config);
 }
 
 async function withBackend(run) {
@@ -196,15 +189,16 @@ async function serve() {
 }
 
 async function mcp() {
-  const client = await runningClient();
-  const runtime = client ? null : await createRuntime(config, { headed: !!opts.show });
+  const shared = process.env.OPEN_GEMINI_URL ? null
+    : new SharedBackend(config, { openRuntime: () => createRuntime(config, { headed: !!opts.show }) });
+  await shared?.attach();
   let server;
-  try { server = buildMcpServer(client || runtime.driver); }
-  catch (error) { if (runtime) await runtime.close(); throw error; }
+  try { server = buildMcpServer(shared || await runningClient()); }
+  catch (error) { await shared?.close(); throw error; }
   let closing;
   const close = () => closing ||= (async () => {
     try { await server.close(); }
-    finally { if (runtime) await runtime.close(); }
+    finally { await shared?.close(); }
   })();
   process.once('SIGINT', () => { close().then(() => process.exit(0)).catch(() => process.exit(1)); });
   process.once('SIGTERM', () => { close().then(() => process.exit(0)).catch(() => process.exit(1)); });
